@@ -155,8 +155,23 @@ function inferStageFromEvent(eventType: EventType): LotStage {
 const pendingProfileSync = new Map<string, Promise<UserProfile>>();
 
 export async function signInWithGoogle(): Promise<UserProfile> {
-  const cred = await signInWithPopup(auth, googleAuthProvider);
-  return syncUserProfile(cred.user);
+  try {
+    const cred = await signInWithPopup(auth, googleAuthProvider);
+    return syncUserProfile(cred.user);
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/unauthorized-domain') {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      throw new Error(
+        `Domain "${host}" is not authorized for Google Sign-In yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then reload and sign in.`
+      );
+    }
+    throw error;
+  }
 }
 
 export async function signOutUser(): Promise<void> {
