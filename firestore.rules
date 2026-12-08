@@ -1,0 +1,384 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Hardened Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'hossain23105101306@diu.edu.bd' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasUserDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAuditor() {
+      return isAdmin() || (hasUserDoc() && userDoc().role == 'AUDITOR');
+    }
+
+    function isBrandUser() {
+      return hasUserDoc() && userDoc().role == 'BRAND';
+    }
+
+    function getUserBrandId() {
+      return userDoc().brandId;
+    }
+
+    // -------------------------------------------------------------------------
+    // Pillar 2: Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'brandId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['BRAND', 'AUDITOR'] &&
+        (!('brandId' in data) || (data.brandId is string && data.brandId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidParty(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'type', 'country', 'region', 'ownerUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'type', 'country', 'region', 'parentFacilityId', 'ownerUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.type in ['SPINNING_MILL', 'FABRIC_MILL', 'DYE_HOUSE', 'WASH_PLANT', 'TRIMS_SUPPLIER', 'GARMENT_FACTORY', 'PRODUCTION_LINE', 'BRAND'] &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 80 &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 120 &&
+        (!('parentFacilityId' in data) || (data.parentFacilityId is string && data.parentFacilityId.size() <= 128)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPartyConfidential(data) {
+      return data.keys().hasAll(['updatedAt']) &&
+        data.keys().hasOnly(['exactAddress', 'workerCount', 'unitCostUsd', 'contactEmail', 'updatedAt']) &&
+        (!('exactAddress' in data) || (data.exactAddress is string && data.exactAddress.size() <= 250)) &&
+        (!('workerCount' in data) || (data.workerCount is int && data.workerCount >= 0)) &&
+        (!('unitCostUsd' in data) || (data.unitCostUsd is number && data.unitCostUsd >= 0)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 200)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLot(data) {
+      return data.keys().hasAll(['id', 'code', 'materialType', 'stage', 'quantity', 'unit', 'kgPerPiece', 'brandId', 'styleCode', 'status', 'recycledPctDeclared', 'organicPctDeclared', 'ownerUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'code', 'materialType', 'stage', 'quantity', 'unit', 'kgPerPiece', 'brandId', 'styleCode', 'status', 'recycledPctDeclared', 'organicPctDeclared', 'ownerUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 64 &&
+        data.materialType is string && data.materialType.size() >= 2 && data.materialType.size() <= 200 &&
+        data.stage in ['RAW_FIBER', 'FABRIC', 'CUT_BUNDLE', 'SEWN_GARMENT', 'WASHED_DYED', 'FINISHED', 'PACKED', 'SHIPPED'] &&
+        data.quantity is number && data.quantity > 0 &&
+        data.unit in ['kg', 'pieces', 'cartons'] &&
+        data.kgPerPiece is number && data.kgPerPiece > 0 &&
+        isValidId(data.brandId) &&
+        data.styleCode is string && data.styleCode.size() >= 2 && data.styleCode.size() <= 64 &&
+        data.status in ['ACTIVE', 'FLAGGED', 'QUARANTINED', 'SHIPPED'] &&
+        data.recycledPctDeclared is number && data.recycledPctDeclared >= 0 && data.recycledPctDeclared <= 100 &&
+        data.organicPctDeclared is number && data.organicPctDeclared >= 0 && data.organicPctDeclared <= 100 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLotEvent(data) {
+      return data.keys().hasAll(['id', 'lotId', 'brandId', 'inputLotIds', 'outputLotIds', 'eventType', 'facilityId', 'inputQty', 'inputUnit', 'outputQty', 'outputUnit', 'lossPct', 'allowedLossPct', 'massBalanceStatus', 'timestamp', 'operator', 'waterLiters', 'energyKwh', 'co2eKg', 'sequence', 'prevHash', 'eventHash', 'ownerUid']) &&
+        data.keys().hasOnly(['id', 'lotId', 'brandId', 'inputLotIds', 'outputLotIds', 'eventType', 'facilityId', 'lineId', 'inputQty', 'inputUnit', 'outputQty', 'outputUnit', 'lossPct', 'allowedLossPct', 'massBalanceStatus', 'massBalanceReason', 'timestamp', 'operator', 'notes', 'waterLiters', 'energyKwh', 'co2eKg', 'sequence', 'prevHash', 'eventHash', 'ownerUid']) &&
+        isValidId(data.id) &&
+        isValidId(data.lotId) &&
+        isValidId(data.brandId) &&
+        data.inputLotIds is list && data.inputLotIds.size() <= 20 &&
+        data.outputLotIds is list && data.outputLotIds.size() >= 1 && data.outputLotIds.size() <= 20 &&
+        data.outputLotIds[0] is string &&
+        data.eventType in ['RECEIVE', 'CUT', 'SEW', 'WASH_DYE', 'FINISH', 'PACK', 'SHIP', 'CORRECTION'] &&
+        isValidId(data.facilityId) &&
+        (!('lineId' in data) || (data.lineId is string && data.lineId.size() <= 128)) &&
+        data.inputQty is number && data.inputQty > 0 &&
+        data.inputUnit in ['kg', 'pieces', 'cartons'] &&
+        data.outputQty is number && data.outputQty > 0 &&
+        data.outputUnit in ['kg', 'pieces', 'cartons'] &&
+        data.lossPct is number && data.lossPct >= 0 &&
+        data.allowedLossPct is number && data.allowedLossPct >= 0 &&
+        data.massBalanceStatus in ['PASS', 'FLAGGED', 'BLOCKED'] &&
+        (!('massBalanceReason' in data) || (data.massBalanceReason is string && data.massBalanceReason.size() <= 500)) &&
+        data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 64 &&
+        data.operator is string && data.operator.size() >= 1 && data.operator.size() <= 120 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.waterLiters is number && data.waterLiters >= 0 &&
+        data.energyKwh is number && data.energyKwh >= 0 &&
+        data.co2eKg is number && data.co2eKg >= 0 &&
+        data.sequence is int && data.sequence >= 1 &&
+        data.prevHash is string && data.prevHash.size() >= 4 && data.prevHash.size() <= 128 &&
+        data.eventHash is string && data.eventHash.size() >= 16 && data.eventHash.size() <= 128 &&
+        isValidId(data.ownerUid);
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll(['id', 'code', 'type', 'title', 'issuer', 'scope', 'attachmentName', 'attachmentSizeKb', 'targetType', 'targetId', 'brandId', 'validFrom', 'validTo', 'revoked', 'claimTag', 'certifiedPct', 'ownerUid']) &&
+        data.keys().hasOnly(['id', 'code', 'type', 'title', 'issuer', 'scope', 'attachmentName', 'attachmentSizeKb', 'targetType', 'targetId', 'brandId', 'validFrom', 'validTo', 'revoked', 'claimTag', 'certifiedPct', 'ownerUid']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 64 &&
+        data.type is string && data.type.size() >= 2 && data.type.size() <= 64 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.issuer is string && data.issuer.size() >= 2 && data.issuer.size() <= 160 &&
+        data.scope is string && data.scope.size() >= 2 && data.scope.size() <= 300 &&
+        data.attachmentName is string && data.attachmentName.size() >= 1 && data.attachmentName.size() <= 160 &&
+        data.attachmentSizeKb is number && data.attachmentSizeKb >= 0 &&
+        data.targetType in ['SUPPLIER', 'LOT'] &&
+        isValidId(data.targetId) &&
+        isValidId(data.brandId) &&
+        data.validFrom is string && data.validFrom.size() >= 10 && data.validFrom.size() <= 64 &&
+        data.validTo is string && data.validTo.size() >= 10 && data.validTo.size() <= 64 &&
+        data.revoked is bool &&
+        data.claimTag is string && data.claimTag.size() >= 1 && data.claimTag.size() <= 80 &&
+        data.certifiedPct is number && data.certifiedPct >= 0 && data.certifiedPct <= 100 &&
+        isValidId(data.ownerUid);
+    }
+
+    function isValidPassportRecord(data) {
+      return data.keys().hasAll(['id', 'code', 'currentVersion', 'styleCode', 'styleName', 'shipmentLotId', 'brandId', 'brandName', 'buyerRegion', 'allocationMethod', 'careInstructions', 'repairGuidance', 'endOfLifeGuidance', 'customFields', 'versions', 'ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'currentVersion', 'styleCode', 'styleName', 'shipmentLotId', 'brandId', 'brandName', 'buyerRegion', 'allocationMethod', 'careInstructions', 'repairGuidance', 'endOfLifeGuidance', 'customFields', 'versions', 'ownerUid', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.code) &&
+        data.currentVersion is int && data.currentVersion >= 1 &&
+        data.styleCode is string && data.styleCode.size() >= 2 && data.styleCode.size() <= 64 &&
+        data.styleName is string && data.styleName.size() >= 2 && data.styleName.size() <= 160 &&
+        isValidId(data.shipmentLotId) &&
+        isValidId(data.brandId) &&
+        data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 160 &&
+        data.buyerRegion is string && data.buyerRegion.size() >= 2 && data.buyerRegion.size() <= 120 &&
+        data.allocationMethod in ['BY_MASS', 'BY_PIECE_COUNT'] &&
+        data.careInstructions is list && data.careInstructions.size() <= 20 &&
+        data.repairGuidance is string && data.repairGuidance.size() <= 1000 &&
+        data.endOfLifeGuidance is string && data.endOfLifeGuidance.size() <= 1000 &&
+        data.customFields is map &&
+        data.versions is list && data.versions.size() >= 1 && data.versions.size() <= 50 &&
+        isValidId(data.ownerUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPassport(data) {
+      return data.keys().hasAll(['code', 'currentVersion', 'styleCode', 'styleName', 'brandName', 'availableVersions', 'latestSnapshot', 'versionsByNumber', 'publishedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'currentVersion', 'styleCode', 'styleName', 'brandName', 'availableVersions', 'latestSnapshot', 'versionsByNumber', 'publishedByUid', 'updatedAt']) &&
+        isValidId(data.code) &&
+        data.currentVersion is int && data.currentVersion >= 1 &&
+        data.styleCode is string && data.styleCode.size() >= 2 && data.styleCode.size() <= 64 &&
+        data.styleName is string && data.styleName.size() >= 2 && data.styleName.size() <= 160 &&
+        data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 160 &&
+        data.availableVersions is list && data.availableVersions.size() >= 1 && data.availableVersions.size() <= 50 &&
+        data.latestSnapshot is map &&
+        data.versionsByNumber is map &&
+        isValidId(data.publishedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidImportBatch(data) {
+      return data.keys().hasAll(['batchId', 'brandId', 'fileName', 'importedAt', 'totalRows', 'importedCount', 'rejectedCount', 'rows', 'ownerUid']) &&
+        data.keys().hasOnly(['batchId', 'brandId', 'fileName', 'importedAt', 'totalRows', 'importedCount', 'rejectedCount', 'rows', 'ownerUid']) &&
+        isValidId(data.batchId) &&
+        isValidId(data.brandId) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.importedAt is string && data.importedAt.size() >= 10 && data.importedAt.size() <= 64 &&
+        data.totalRows is int && data.totalRows >= 0 &&
+        data.importedCount is int && data.importedCount >= 0 &&
+        data.rejectedCount is int && data.rejectedCount >= 0 &&
+        data.rows is list && data.rows.size() <= 200 &&
+        isValidId(data.ownerUid);
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['massBalanceEnforcement', 'expiryAlertDays', 'processRules', 'certificateTypes', 'customPassportFieldDefs', 'updatedAt']) &&
+        data.keys().hasOnly(['massBalanceEnforcement', 'expiryAlertDays', 'processRules', 'certificateTypes', 'customPassportFieldDefs', 'updatedAt']) &&
+        data.massBalanceEnforcement in ['BLOCK', 'FLAG'] &&
+        data.expiryAlertDays is int && data.expiryAlertDays >= 1 && data.expiryAlertDays <= 365 &&
+        data.processRules is list && data.processRules.size() <= 30 &&
+        data.certificateTypes is list && data.certificateTypes.size() <= 40 &&
+        data.customPassportFieldDefs is list && data.customPassportFieldDefs.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Blocks
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && (request.auth.uid == uid || isAuditor());
+      allow list: if isAuditor();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming()) && incoming().grantedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /users/{uid} {
+      allow get: if isVerifiedUser() && (request.auth.uid == uid || isAuditor());
+      allow list: if isAuditor();
+      allow create: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().role == 'BRAND');
+      allow update: if isVerifiedUser() && isValidId(uid) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'brandId', 'updatedAt'])
+          )
+        );
+    }
+
+    match /parties/{partyId} {
+      allow get: if isValidId(partyId) && (isAuditor() || isBrandUser());
+      allow list: if isAuditor() || isBrandUser();
+      allow create: if (isAuditor() || isBrandUser()) && isValidId(partyId) &&
+        isValidParty(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAuditor() && isValidId(partyId) &&
+        isValidParty(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().ownerUid == existing().ownerUid;
+
+      // Pillar 6: Isolated Confidential Pricing, Worker Counts & Street Addresses
+      match /confidential/{docId} {
+        allow get, list: if isAuditor();
+        allow create, update: if isAuditor() && isValidId(partyId) && isValidId(docId) &&
+          isValidPartyConfidential(incoming()) &&
+          incoming().updatedAt == request.time;
+      }
+    }
+
+    match /lots/{lotId} {
+      allow get: if isValidId(lotId) && (isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId()));
+      allow list: if isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId());
+      allow create: if (isAuditor() || (isBrandUser() && incoming().brandId == getUserBrandId())) &&
+        isValidId(lotId) &&
+        isValidLot(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAuditor() && isValidId(lotId) &&
+        isValidLot(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'unit', 'status']);
+    }
+
+    // FR2 / FR10: Immutable SHA-256 Hash-Chained Events (Append-Only)
+    match /lot_events/{eventId} {
+      allow get: if isValidId(eventId) && (isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId()));
+      allow list: if isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId());
+      allow create: if (isAuditor() || (isBrandUser() && incoming().brandId == getUserBrandId())) &&
+        isValidId(eventId) &&
+        isValidLotEvent(incoming()) &&
+        incoming().ownerUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /certificates/{certId} {
+      allow get: if isValidId(certId) && (isAuditor() || (isBrandUser() && (existing().brandId == getUserBrandId() || existing().brandId == 'SHARED')));
+      allow list: if isAuditor() || (isBrandUser() && (existing().brandId == getUserBrandId() || existing().brandId == 'SHARED'));
+      allow create: if (isAuditor() || (isBrandUser() && incoming().brandId == getUserBrandId())) &&
+        isValidId(certId) &&
+        isValidCertificate(incoming()) &&
+        incoming().ownerUid == request.auth.uid;
+      allow update: if isAuditor() && isValidId(certId) &&
+        isValidCertificate(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['revoked']);
+    }
+
+    match /passports/{passportId} {
+      allow get: if isValidId(passportId) && (isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId()));
+      allow list: if isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId());
+      allow create: if (isAuditor() || (isBrandUser() && incoming().brandId == getUserBrandId())) &&
+        isValidId(passportId) &&
+        isValidPassportRecord(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if (isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId() && incoming().brandId == existing().brandId)) &&
+        isValidId(passportId) &&
+        isValidPassportRecord(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['currentVersion', 'allocationMethod', 'versions', 'customFields', 'updatedAt']);
+    }
+
+    // FR7 / FR8: Public QR Consumer Passports (Zero confidential data, zero dropped claims)
+    match /public_passports/{passportCode} {
+      allow get: if isValidId(passportCode);
+      allow list: if true;
+      allow create, update: if (isAuditor() || isBrandUser()) &&
+        isValidId(passportCode) &&
+        isValidPublicPassport(incoming()) &&
+        incoming().publishedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /import_batches/{batchId} {
+      allow get: if isValidId(batchId) && (isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId()));
+      allow list: if isAuditor() || (isBrandUser() && existing().brandId == getUserBrandId());
+      allow create: if (isAuditor() || (isBrandUser() && incoming().brandId == getUserBrandId())) &&
+        isValidId(batchId) &&
+        isValidImportBatch(incoming()) &&
+        incoming().ownerUid == request.auth.uid;
+    }
+
+    match /system_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isAuditor() &&
+        isValidId(configId) &&
+        isValidSystemConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+    }
+  }
+}

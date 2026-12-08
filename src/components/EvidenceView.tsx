@@ -61,6 +61,12 @@ export function EvidenceView({
   const handleCreateCert = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const effectiveTargetId =
+      targetId || (targetType === 'LOT' ? lots[0]?.id : parties[0]?.id) || '';
+    if (!effectiveTargetId) {
+      setError('Select a valid lot or supplier target.');
+      return;
+    }
     try {
       await api.createCertificate(ctx, {
         code: certCode,
@@ -68,7 +74,7 @@ export function EvidenceView({
         title: certTitle,
         issuer: certIssuer,
         targetType,
-        targetId,
+        targetId: effectiveTargetId,
         validFrom: new Date().toISOString(),
         validTo: `${validTo}T23:59:59Z`,
         claimTag,
@@ -91,9 +97,9 @@ export function EvidenceView({
         type: partyType,
         country: 'Bangladesh',
         region: partyRegion,
-        exactAddress,
-        workerCount,
-        unitCostUsd,
+        exactAddress: ctx.audience === 'AUDITOR' ? exactAddress : undefined,
+        workerCount: ctx.audience === 'AUDITOR' ? workerCount : undefined,
+        unitCostUsd: ctx.audience === 'AUDITOR' ? unitCostUsd : undefined,
       });
       setShowPartyModal(false);
       onRefresh();
@@ -313,14 +319,26 @@ export function EvidenceView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Attach To</label>
-                  <select value={targetType} onChange={(e) => setTargetType(e.target.value as 'LOT' | 'SUPPLIER')} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <select
+                    value={targetType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as 'LOT' | 'SUPPLIER';
+                      setTargetType(nextType);
+                      setTargetId(nextType === 'LOT' ? lots[0]?.id || '' : parties[0]?.id || '');
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
                     <option value="LOT">Specific Lot</option>
                     <option value="SUPPLIER">Supplier / Facility</option>
                   </select>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Target</label>
-                  <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <select
+                    value={targetId || (targetType === 'LOT' ? lots[0]?.id || '' : parties[0]?.id || '')}
+                    onChange={(e) => setTargetId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
                     {targetType === 'LOT'
                       ? lots.map((l) => <option key={l.id} value={l.id}>{l.code}</option>)
                       : parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

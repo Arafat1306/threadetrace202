@@ -46,7 +46,7 @@ export function PassportsView({
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
 
-  const activeCode = selectedPassportCode || passports[0]?.code || 'DPP-NT-2026-401';
+  const activeCode = selectedPassportCode || passports[0]?.code || '';
   const activePassport = passports.find((p) => p.code === activeCode) ?? passports[0];
 
   useEffect(() => {
@@ -55,7 +55,11 @@ export function PassportsView({
   }, [activeCode]);
 
   useEffect(() => {
-    if (!activeCode) return;
+    if (!activeCode) {
+      setSnapshotData(null);
+      setError(null);
+      return;
+    }
     let mounted = true;
     setError(null);
     api
@@ -179,6 +183,18 @@ export function PassportsView({
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-2.5 text-xs text-red-800">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {!activeCode && !error && (
+          <div className="bg-white border border-slate-200 rounded-lg p-10 text-center space-y-2">
+            <ShieldCheck className="w-7 h-7 text-blue-700 mx-auto" />
+            <h2 className="text-base font-display font-semibold text-slate-900">
+              No Digital Product Passports Published Yet
+            </h2>
+            <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+              Sign in as an Auditor to initialize the supply-chain dataset, or open a published passport QR link once styles are dispatched.
+            </p>
           </div>
         )}
 

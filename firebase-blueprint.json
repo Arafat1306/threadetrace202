@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated operator profile with assigned audience role and optional brand tenant.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["BRAND", "AUDITOR"] },
+        "brandId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Privileged auditor authorization document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Supply-chain facility, mill, dye house, trims supplier, garment factory, production line, or brand.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "type": {
+          "type": "string",
+          "enum": ["SPINNING_MILL", "FABRIC_MILL", "DYE_HOUSE", "WASH_PLANT", "TRIMS_SUPPLIER", "GARMENT_FACTORY", "PRODUCTION_LINE", "BRAND"]
+        },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "parentFacilityId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "type", "country", "region", "ownerUid", "createdAt"]
+    },
+    "PartyConfidential": {
+      "title": "PartyConfidential",
+      "description": "Confidential commercial and PII attributes isolated from Brand and Public queries.",
+      "type": "object",
+      "properties": {
+        "exactAddress": { "type": "string", "maxLength": 250 },
+        "workerCount": { "type": "integer" },
+        "unitCostUsd": { "type": "number" },
+        "contactEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "Lot": {
+      "title": "Lot",
+      "description": "Production material lot across spinning, weaving, cutting, sewing, washing, packing, and shipping.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialType": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "stage": {
+          "type": "string",
+          "enum": ["RAW_FIBER", "FABRIC", "CUT_BUNDLE", "SEWN_GARMENT", "WASHED_DYED", "FINISHED", "PACKED", "SHIPPED"]
+        },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "pieces", "cartons"] },
+        "kgPerPiece": { "type": "number" },
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "styleCode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["ACTIVE", "FLAGGED", "QUARANTINED", "SHIPPED"] },
+        "recycledPctDeclared": { "type": "number" },
+        "organicPctDeclared": { "type": "number" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "materialType", "stage", "quantity", "unit", "kgPerPiece", "brandId", "styleCode", "status", "recycledPctDeclared", "organicPctDeclared", "ownerUid", "createdAt"]
+    },
+    "LotEvent": {
+      "title": "LotEvent",
+      "description": "Immutable SHA-256 hash-chained production transformation event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inputLotIds": { "type": "array", "description": "Parent lot IDs (max 20)" },
+        "outputLotIds": { "type": "array", "description": "Child lot IDs (max 20)" },
+        "eventType": {
+          "type": "string",
+          "enum": ["RECEIVE", "CUT", "SEW", "WASH_DYE", "FINISH", "PACK", "SHIP", "CORRECTION"]
+        },
+        "facilityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lineId": { "type": "string", "maxLength": 128 },
+        "inputQty": { "type": "number" },
+        "inputUnit": { "type": "string", "enum": ["kg", "pieces", "cartons"] },
+        "outputQty": { "type": "number" },
+        "outputUnit": { "type": "string", "enum": ["kg", "pieces", "cartons"] },
+        "lossPct": { "type": "number" },
+        "allowedLossPct": { "type": "number" },
+        "massBalanceStatus": { "type": "string", "enum": ["PASS", "FLAGGED", "BLOCKED"] },
+        "massBalanceReason": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "operator": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "waterLiters": { "type": "number" },
+        "energyKwh": { "type": "number" },
+        "co2eKg": { "type": "number" },
+        "sequence": { "type": "integer" },
+        "prevHash": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "eventHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "lotId", "brandId", "inputLotIds", "outputLotIds", "eventType", "facilityId", "inputQty", "inputUnit", "outputQty", "outputUnit", "lossPct", "allowedLossPct", "massBalanceStatus", "timestamp", "operator", "waterLiters", "energyKwh", "co2eKg", "sequence", "prevHash", "eventHash", "ownerUid"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Scope, transaction, or lab test certificate attached to a lot or supplier.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "type": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "issuer": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "scope": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "attachmentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "attachmentSizeKb": { "type": "number" },
+        "targetType": { "type": "string", "enum": ["SUPPLIER", "LOT"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "validFrom": { "type": "string", "format": "date-time" },
+        "validTo": { "type": "string", "format": "date-time" },
+        "revoked": { "type": "boolean" },
+        "claimTag": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "certifiedPct": { "type": "number" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "code", "type", "title", "issuer", "scope", "attachmentName", "attachmentSizeKb", "targetType", "targetId", "brandId", "validFrom", "validTo", "revoked", "claimTag", "certifiedPct", "ownerUid"]
+    },
+    "PassportRecord": {
+      "title": "PassportRecord",
+      "description": "Full versioned Digital Product Passport record scoped to Brand and Auditor views.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentVersion": { "type": "integer" },
+        "styleCode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "styleName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "shipmentLotId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "buyerRegion": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "allocationMethod": { "type": "string", "enum": ["BY_MASS", "BY_PIECE_COUNT"] },
+        "careInstructions": { "type": "array" },
+        "repairGuidance": { "type": "string", "maxLength": 1000 },
+        "endOfLifeGuidance": { "type": "string", "maxLength": 1000 },
+        "customFields": { "type": "object" },
+        "versions": { "type": "array" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "currentVersion", "styleCode", "styleName", "shipmentLotId", "brandId", "brandName", "buyerRegion", "allocationMethod", "careInstructions", "repairGuidance", "endOfLifeGuidance", "versions", "ownerUid", "updatedAt"]
+    },
+    "PublicPassport": {
+      "title": "PublicPassport",
+      "description": "Redacted, QR-accessible consumer Digital Product Passport containing zero confidential supplier data.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentVersion": { "type": "integer" },
+        "styleCode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "styleName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "availableVersions": { "type": "array" },
+        "latestSnapshot": { "type": "object" },
+        "publishedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "currentVersion", "styleCode", "styleName", "brandName", "availableVersions", "latestSnapshot", "publishedByUid", "updatedAt"]
+    },
+    "ImportBatch": {
+      "title": "ImportBatch",
+      "description": "Factory CSV/spreadsheet import validation report.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "importedAt": { "type": "string", "format": "date-time" },
+        "totalRows": { "type": "integer" },
+        "importedCount": { "type": "integer" },
+        "rejectedCount": { "type": "integer" },
+        "rows": { "type": "array" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["batchId", "brandId", "fileName", "importedAt", "totalRows", "importedCount", "rejectedCount", "rows", "ownerUid"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Configurable process loss limits, emission factors, certificate types, and custom passport fields.",
+      "type": "object",
+      "properties": {
+        "massBalanceEnforcement": { "type": "string", "enum": ["BLOCK", "FLAG"] },
+        "expiryAlertDays": { "type": "integer" },
+        "processRules": { "type": "array" },
+        "certificateTypes": { "type": "array" },
+        "customPassportFieldDefs": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["massBalanceEnforcement", "expiryAlertDays", "processRules", "certificateTypes", "customPassportFieldDefs", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and brand tenant mapping."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Auditor authorization registry."
+    },
+    "/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Public-safe and brand-safe supplier and factory directory."
+    },
+    "/parties/{partyId}/confidential/{docId}": {
+      "schema": { "$ref": "#/entities/PartyConfidential" },
+      "description": "Isolated confidential unit prices, worker counts, and street addresses."
+    },
+    "/lots/{lotId}": {
+      "schema": { "$ref": "#/entities/Lot" },
+      "description": "Brand-scoped production lots."
+    },
+    "/lot_events/{eventId}": {
+      "schema": { "$ref": "#/entities/LotEvent" },
+      "description": "Immutable SHA-256 hash-chained production events."
+    },
+    "/certificates/{certId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Evidence certificates and test reports."
+    },
+    "/passports/{passportId}": {
+      "schema": { "$ref": "#/entities/PassportRecord" },
+      "description": "Brand and Auditor versioned Digital Product Passports."
+    },
+    "/public_passports/{passportCode}": {
+      "schema": { "$ref": "#/entities/PublicPassport" },
+      "description": "Redacted public QR-accessible Digital Product Passports."
+    },
+    "/import_batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ImportBatch" },
+      "description": "Factory CSV/Excel import batch validation logs."
+    },
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "System-wide process rules and emission factors."
+    }
+  }
+}
