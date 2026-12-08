@@ -37,7 +37,12 @@ export function LineageView({
     details: { lotId: string; lotCode: string; verified: boolean; checkedCount: number; brokenEventId?: string; rootHash: string }[];
   } | null>(null);
 
-  const activeLotId = selectedLotId || lots[0]?.id || '';
+  const activeLotId =
+    lots.length === 0
+      ? ''
+      : lots.some((l) => l.id === selectedLotId)
+        ? selectedLotId
+        : lots[0].id;
 
   useEffect(() => {
     if (!activeLotId) return;

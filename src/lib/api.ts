@@ -12,11 +12,14 @@ import type {
   SystemConfig,
   TraceResult,
 } from '../shared/types';
+import { localBackend } from './localBackend';
 
 export interface ApiContext {
   audience: AudienceRole;
   brandId?: string;
 }
+
+let useLocalFallback = false;
 
 function buildHeaders(ctx: ApiContext, extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {
@@ -30,7 +33,32 @@ function buildHeaders(ctx: ApiContext, extra?: Record<string, string>): Record<s
   return headers;
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function fetchWithFallback<T>(
+  url: string,
+  init: RequestInit | undefined,
+  fallbackFn: () => Promise<T>
+): Promise<T> {
+  if (useLocalFallback) {
+    return fallbackFn();
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    useLocalFallback = true;
+    return fallbackFn();
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+
+  // If the server returned 404 without application/problem+json (or non-JSON HTML),
+  // Express backend is not mounted (e.g. vite standalone / vite preview / static host).
+  if (res.status === 404 && !contentType.includes('application/problem+json')) {
+    useLocalFallback = true;
+    return fallbackFn();
+  }
+
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -41,33 +69,58 @@ async function handleResponse<T>(res: Response): Promise<T> {
     }
     throw new Error(message);
   }
+
+  if (!contentType.includes('application/json')) {
+    useLocalFallback = true;
+    return fallbackFn();
+  }
+
   return res.json() as Promise<T>;
 }
 
 export const api = {
-  getHealth: () => fetch('/api/health').then((r) => handleResponse<{ status: string; dbOutageSimulated: boolean }>(r)),
+  getHealth: () =>
+    fetchWithFallback<{ status: string; dbOutageSimulated: boolean }>(
+      '/api/health',
+      undefined,
+      () => localBackend.getHealth()
+    ),
 
   setDbOutage: (ctx: ApiContext, down: boolean) =>
-    fetch('/api/admin/db-outage', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify({ down }),
-    }).then((r) => handleResponse<{ dbOutageSimulated: boolean }>(r)),
+    fetchWithFallback<{ dbOutageSimulated: boolean }>(
+      '/api/admin/db-outage',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify({ down }),
+      },
+      () => localBackend.setDbOutage(ctx, down)
+    ),
 
   getDashboard: (ctx: ApiContext) =>
-    fetch('/api/dashboard', { headers: buildHeaders(ctx) }).then((r) => handleResponse<DashboardSummary>(r)),
+    fetchWithFallback<DashboardSummary>(
+      '/api/dashboard',
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getDashboard(ctx)
+    ),
 
   getParties: (ctx: ApiContext) =>
-    fetch('/api/parties', { headers: buildHeaders(ctx) }).then((r) =>
-      handleResponse<{ items: Party[]; total: number }>(r)
+    fetchWithFallback<{ items: Party[]; total: number }>(
+      '/api/parties',
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getParties(ctx)
     ),
 
   createParty: (ctx: ApiContext, payload: Omit<Party, 'id'>) =>
-    fetch('/api/parties', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify(payload),
-    }).then((r) => handleResponse<Party>(r)),
+    fetchWithFallback<Party>(
+      '/api/parties',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify(payload),
+      },
+      () => localBackend.createParty(ctx, payload as unknown as Record<string, unknown>)
+    ),
 
   getLots: (ctx: ApiContext, params?: { q?: string; stage?: string; page?: number; pageSize?: number }) => {
     const sp = new URLSearchParams();
@@ -75,95 +128,113 @@ export const api = {
     if (params?.stage) sp.set('stage', params.stage);
     if (params?.page) sp.set('page', String(params.page));
     if (params?.pageSize) sp.set('pageSize', String(params.pageSize));
-    return fetch(`/api/lots?${sp.toString()}`, { headers: buildHeaders(ctx) }).then((r) =>
-      handleResponse<{ items: Lot[]; events: LotEvent[]; page: number; pageSize: number; total: number }>(r)
+    return fetchWithFallback<{ items: Lot[]; events: LotEvent[]; page: number; pageSize: number; total: number }>(
+      `/api/lots?${sp.toString()}`,
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getLots(ctx, params)
     );
   },
 
   recordEvent: (ctx: ApiContext, payload: Record<string, unknown>) =>
-    fetch('/api/events', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify(payload),
-    }).then((r) =>
-      handleResponse<{ status: string; event: LotEvent; createdLots: Lot[]; message: string }>(r)
+    fetchWithFallback<{ status: string; event: LotEvent; createdLots: Lot[]; message: string }>(
+      '/api/events',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify(payload),
+      },
+      () => localBackend.recordEvent(ctx, payload)
     ),
 
   traceLot: (ctx: ApiContext, lotId: string, direction: 'BACKWARD' | 'FORWARD' | 'BOTH') =>
-    fetch(`/api/lots/${encodeURIComponent(lotId)}/trace?direction=${direction}`, {
-      headers: buildHeaders(ctx),
-    }).then((r) => handleResponse<TraceResult>(r)),
+    fetchWithFallback<TraceResult>(
+      `/api/lots/${encodeURIComponent(lotId)}/trace?direction=${direction}`,
+      { headers: buildHeaders(ctx) },
+      () => localBackend.traceLot(ctx, lotId, direction)
+    ),
 
   verifyLot: (ctx: ApiContext, lotId: string) =>
-    fetch(`/api/lots/${encodeURIComponent(lotId)}/verify`, {
-      headers: buildHeaders(ctx),
-    }).then((r) =>
-      handleResponse<{
-        lotCode: string;
-        verified: boolean;
-        checkedLots: number;
-        details: { lotId: string; lotCode: string; verified: boolean; checkedCount: number; brokenEventId?: string; rootHash: string }[];
-      }>(r)
+    fetchWithFallback<{
+      lotCode: string;
+      verified: boolean;
+      checkedLots: number;
+      details: { lotId: string; lotCode: string; verified: boolean; checkedCount: number; brokenEventId?: string; rootHash: string }[];
+    }>(
+      `/api/lots/${encodeURIComponent(lotId)}/verify`,
+      { headers: buildHeaders(ctx) },
+      () => localBackend.verifyLot(ctx, lotId)
     ),
 
   getCertificates: (ctx: ApiContext) =>
-    fetch('/api/certificates', { headers: buildHeaders(ctx) }).then((r) =>
-      handleResponse<{
-        items: (Certificate & {
-          validity: { valid: boolean; reason?: string; daysRemaining: number };
-          targetLabel: string;
-          brandId?: string;
-        })[];
-        total: number;
-      }>(r)
+    fetchWithFallback<{
+      items: (Certificate & {
+        validity: { valid: boolean; reason?: string; daysRemaining: number };
+        targetLabel: string;
+        brandId?: string;
+      })[];
+      total: number;
+    }>(
+      '/api/certificates',
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getCertificates(ctx)
     ),
 
   createCertificate: (ctx: ApiContext, payload: Record<string, unknown>) =>
-    fetch('/api/certificates', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify(payload),
-    }).then((r) => handleResponse<Certificate>(r)),
+    fetchWithFallback<Certificate>(
+      '/api/certificates',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify(payload),
+      },
+      () => localBackend.createCertificate(ctx, payload)
+    ),
 
   toggleRevokeCertificate: (ctx: ApiContext, id: string) =>
-    fetch(`/api/certificates/${encodeURIComponent(id)}/toggle-revoke`, {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-    }).then((r) => handleResponse<Certificate>(r)),
+    fetchWithFallback<Certificate>(
+      `/api/certificates/${encodeURIComponent(id)}/toggle-revoke`,
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+      },
+      () => localBackend.toggleRevokeCertificate(ctx, id)
+    ),
 
   getPassports: (ctx: ApiContext) =>
-    fetch('/api/passports', { headers: buildHeaders(ctx) }).then((r) =>
-      handleResponse<{ items: Passport[]; total: number }>(r)
+    fetchWithFallback<{ items: Passport[]; total: number }>(
+      '/api/passports',
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getPassports(ctx)
     ),
 
   getPassportJson: (ctx: ApiContext, code: string, version?: number) => {
     const q = version ? `?v=${version}` : '';
-    return fetch(`/api/passports/${encodeURIComponent(code)}/json${q}`, {
-      headers: buildHeaders(ctx),
-    }).then((r) =>
-      handleResponse<{
-        code: string;
-        currentVersion?: number;
-        availableVersions?: { version: number; generatedAt: string }[];
-        servedFromCache: boolean;
-        cachedAt?: string;
-        snapshot: PassportSnapshot;
-      }>(r)
+    return fetchWithFallback<{
+      code: string;
+      currentVersion?: number;
+      availableVersions?: { version: number; generatedAt: string }[];
+      servedFromCache: boolean;
+      cachedAt?: string;
+      snapshot: PassportSnapshot;
+    }>(
+      `/api/passports/${encodeURIComponent(code)}/json${q}`,
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getPassportJson(ctx, code, version)
     );
   },
 
   verifyPassport: (ctx: ApiContext, code: string) =>
-    fetch(`/api/passports/${encodeURIComponent(code)}/verify`, {
-      headers: buildHeaders(ctx),
-    }).then((r) =>
-      handleResponse<{
-        passportCode: string;
-        verified: boolean;
-        checkedLotsCount: number;
-        totalEventsChecked: number;
-        lotChains: { lotCode: string; verified: boolean; checkedCount: number; brokenEventId?: string; rootHash: string }[];
-        verifiedAt: string;
-      }>(r)
+    fetchWithFallback<{
+      passportCode: string;
+      verified: boolean;
+      checkedLotsCount: number;
+      totalEventsChecked: number;
+      lotChains: { lotCode: string; verified: boolean; checkedCount: number; brokenEventId?: string; rootHash: string }[];
+      verifiedAt: string;
+    }>(
+      `/api/passports/${encodeURIComponent(code)}/verify`,
+      { headers: buildHeaders(ctx) },
+      () => localBackend.verifyPassport(ctx, code)
     ),
 
   publishPassport: (
@@ -178,38 +249,62 @@ export const api = {
       allocationMethod: AllocationMethod;
     }
   ) =>
-    fetch('/api/passports', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify(payload),
-    }).then((r) => handleResponse<Passport>(r)),
+    fetchWithFallback<Passport>(
+      '/api/passports',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify(payload),
+      },
+      () => localBackend.publishPassport(ctx, payload)
+    ),
 
   importCsv: (ctx: ApiContext, fileName: string, csvText: string) =>
-    fetch('/api/imports/csv', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify({ fileName, csvText }),
-    }).then((r) => handleResponse<ImportBatchResult>(r)),
+    fetchWithFallback<ImportBatchResult>(
+      '/api/imports/csv',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify({ fileName, csvText }),
+      },
+      () => localBackend.importCsv(ctx, fileName, csvText)
+    ),
 
   getConfig: (ctx: ApiContext) =>
-    fetch('/api/config', { headers: buildHeaders(ctx) }).then((r) => handleResponse<SystemConfig>(r)),
+    fetchWithFallback<SystemConfig>(
+      '/api/config',
+      { headers: buildHeaders(ctx) },
+      () => localBackend.getConfig()
+    ),
 
   updateConfig: (ctx: ApiContext, patch: Partial<SystemConfig>) =>
-    fetch('/api/config', {
-      method: 'PUT',
-      headers: buildHeaders(ctx),
-      body: JSON.stringify(patch),
-    }).then((r) => handleResponse<SystemConfig>(r)),
+    fetchWithFallback<SystemConfig>(
+      '/api/config',
+      {
+        method: 'PUT',
+        headers: buildHeaders(ctx),
+        body: JSON.stringify(patch),
+      },
+      () => localBackend.updateConfig(ctx, patch)
+    ),
 
   simulateTamper: (ctx: ApiContext) =>
-    fetch('/api/admin/simulate-tamper', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-    }).then((r) => handleResponse<{ tamperedEventId: string; lotId: string; message: string }>(r)),
+    fetchWithFallback<{ tamperedEventId: string; lotId: string; message: string }>(
+      '/api/admin/simulate-tamper',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+      },
+      () => localBackend.simulateTamper(ctx)
+    ),
 
   resetSeed: (ctx: ApiContext) =>
-    fetch('/api/admin/reset-seed', {
-      method: 'POST',
-      headers: buildHeaders(ctx),
-    }).then((r) => handleResponse<{ status: string }>(r)),
+    fetchWithFallback<{ status: string }>(
+      '/api/admin/reset-seed',
+      {
+        method: 'POST',
+        headers: buildHeaders(ctx),
+      },
+      () => localBackend.resetSeed(ctx)
+    ),
 };

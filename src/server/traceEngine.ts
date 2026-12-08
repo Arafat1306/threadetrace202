@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../shared/sha256.ts';
 import type {
   AllocationMethod,
   AudienceRole,
@@ -64,7 +64,7 @@ export function computeEventHash(
     sequence: payload.sequence,
     prevHash,
   });
-  return createHash('sha256').update(canonical).digest('hex');
+  return sha256Hex(canonical);
 }
 
 export function toKg(qty: number, unit: LotUnit, kgPerPiece = 0.25): number {
@@ -740,9 +740,7 @@ export function buildPassportSnapshot(
     const res = verifyLotEventsHashChain(lId, state.events);
     totalChecked += res.checkedCount;
     if (!res.verified) allVerified = false;
-    combinedRootHash = createHash('sha256')
-      .update(combinedRootHash + res.rootHash)
-      .digest('hex');
+    combinedRootHash = sha256Hex(combinedRootHash + res.rootHash);
   }
 
   const customFields: Record<string, string> = {};
@@ -781,7 +779,7 @@ export function buildPassportSnapshot(
     },
   };
 
-  const etag = `"${createHash('sha256').update(JSON.stringify(snapshotCore)).digest('hex').slice(0, 16)}"`;
+  const etag = `"${sha256Hex(JSON.stringify(snapshotCore)).slice(0, 16)}"`;
 
   return {
     ...snapshotCore,
